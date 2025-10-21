@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title> UST not ok rolls </title>
+<script src="https://www.gstatic.com/firebasejs/10.14.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.0/firebase-database-compat.js"></script>
+<style>
+body { font-family: "Calibri", sans-serif; }
+#tabs { margin: 20px; }
+.tab { display:inline-block; padding:5px 15px; margin-right:5px; border:1px solid #999; cursor:pointer; background:#eee; }
+.tab.active { background:#0072ff; color:white; }
+#subheading { text-align:center; margin:10px; font-weight:bold; font-size:18px; }
+table { border-collapse: collapse; margin: 10px auto; }
+th, td { border:1px solid #999; width:100px; height:30px; min-width:100px; max-width:400px; text-align:center; vertical-align:top; padding:0; }
+.cell { display:inline-block; min-width:100%; height:30px; white-space:nowrap; overflow:hidden; outline:none; cursor:text; text-align:left; padding-left:3px; }
+#editBtn { position:fixed; bottom:20px; right:20px; background:#0072ff; color:white; width:50px; height:50px; border-radius:50%; text-align:center; line-height:50px; font-size:24px; cursor:pointer; }
+#editBtn.editing { background: #28a745; }
+</style>
+</head>
+<body>
+<h1> UST not ok rolls </h1>
+<div id="tabs"></div>
+<div id="subheading"></div>
+<table id="sheet"></table>
+<div id="editBtn">✏️</div>
+
+<script>
+// Firebase config
+const firebaseConfig = {
+  apiKey: "AIzaSyCLipDILjblyIA9Q2lIt3Q6akmw1JCKhmI",
+  authDomain: "ust-not-ok-rolls.firebaseapp.com",
+  databaseURL: "https://ust-not-ok-rolls-default-rtdb.firebaseio.com",
+  projectId: "ust-not-ok-rolls",
+  storageBucket: "ust-not-ok-rolls.firebasestorage.app",
+  messagingSenderId: "940349061627",
+  appId: "1:940349061627:web:ce7c5938a897a50a8d735e"
+};
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+
+// Sheet setup
+const sheetNames = ["PLTCM WORK ROLLS","PLTCM IMR","CAL WORK ROLL"];
+const rows=30, cols=30;
+let currentSheet = sheetNames[0];
+let editing = false;
+const table = document.getElementById('sheet');
+const editBtn = document.getElementById('editBtn');
+const tabsDiv = document.getElementById('tabs');
+const subheadingDiv = document.getElementById('subheading');
+
+// Column letters
+function colLetter(n){
+  let s = "";
+  while(n>=0){
+    s = String.fromCharCode(n%26 + 65) + s;
+    n = Math.floor(n/26)-1;
+  }
+  return s;
+}
+
+// Create tabs
+sheetNames.forEach(name=>{
+  const tab = document.createElement('div');
+  tab.className = 'tab';
+  tab.innerText = name;
+  if(name===currentSheet) tab.classList.add('active');
+  tab.addEventListener('click', ()=>{
+    currentSheet = name;
+    document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+    tab.classList.add('active');
+    subheadingDiv.innerText = currentSheet;
+    renderSheet();
+  });
+  tabsDiv.appendChild(tab);
+});
+
+// Expand horizontally
+function expandHorizontally(cell){
+  const textWidth = cell.scrollWidth;
+  const parentTd = cell.parentElement;
+  if(textWidth > parentTd.clientWidth){
+    parentTd.style.width = textWidth + "px";
+  }
+}
+
+// Render sheet
+function renderSheet(){
+  table.innerHTML = '';
+  for(let i=-1;i<rows;i++){
+    const tr = document.createElement('tr');
+    for(let j=-1;j<cols;j++){
+      let thtd;
+      if(i===-1 && j===-1){ thtd = document.createElement('th'); thtd.innerText=''; }
+      else if(i===-1){ thtd = document.createElement('th'); thtd.innerText=colLetter(j); }
+      else if(j===-1){ thtd = document.createElement('th'); thtd.innerText=i+1; }
+      else{
+        thtd = document.createElement('td');
+        const div = document.createElement('div');
+        div.id = `sheet_${currentSheet}_r${i}c${j}`;
+        div.className = 'cell';
+        div.contentEditable = editing;
+        div.addEventListener('input', e=>{
+          expandHorizontally(e.target);
+          if(editing){
+            db.ref(`sheets/${currentSheet}/${i}/${j}`).set(e.target.innerText);
+            updateSum(currentSheet);
+          }
+        });
+        thtd.appendChild(div);
+      }
+      tr.appendChild(thtd);
+    }
+    table.appendChild(tr);
+  }
+  subheadingDiv.innerText = currentSheet;
+  loadSheetData(currentSheet);
+}
+
+// Load sheet data from Firebase
+function loadSheetData(sheet){
+  db.ref(`sheets/${sheet}`).on('value', snap=>{
+    const data = snap.val();
+    if(data){
+      let sum=0;
+      for(let i in data){
+        for(let j in data[i]){
+          const el = document.getElementById(`sheet_${sheet}_r${i}c${j}`);
+          if(el && el.innerText!==data[i][j]){
+            el.innerText = data[i][j];
+            expandHorizontally(el);
+          }
+          // Calculate numeric sum
+          const val = parseFloat(data[i][j]);
+          if(!isNaN(val)) sum+=val;
+        }
+      }
+      // Show sum in bottom-right cell
+      const sumCell = document.getElementById(`sheet_${sheet}_r${rows-1}c${cols-1}`);
+      if(sumCell) sumCell.innerText = sum;
+    }
+  });
+}
+
+// Update sum manually
+function updateSum(sheet){
+  let sum=0;
+  for(let i=0;i<rows;i++){
+    for(let j=0;j<cols;j++){
+      const el = document.getElementById(`sheet_${sheet}_r${i}c${j}`);
+      const val = parseFloat(el.innerText);
+      if(!isNaN(val)) sum+=val;
+    }
+  }
+  const sumCell = document.getElementById(`sheet_${sheet}_r${rows-1}c${cols-1}`);
+  if(sumCell) sumCell.innerText = sum;
+}
+
+// Edit toggle
+editBtn.addEventListener('click', ()=>{
+  editing = !editing;
+  editBtn.classList.toggle('editing');
+  document.querySelectorAll('.cell').forEach(c=>{
+    c.contentEditable = editing;
+  });
+  if(!editing) db.ref('notifications').push({msg:`A user finished editing ${currentSheet}!`});
+});
+
+// Notifications
+db.ref('notifications').limitToLast(1).on('child_added', snap=>{
+  if(snap.val() && snap.val().msg) alert(snap.val().msg);
+});
+
+// Initial render
+renderSheet();
+</script>
+</body>
+</html>
